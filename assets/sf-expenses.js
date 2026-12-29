@@ -101,13 +101,37 @@
     head.parentElement.after(w);
   }
 
-  function stop() { offs.forEach(function (f) { f(); }); offs = []; sid = null; items = []; paid = {p: [], w: []}; fab.remove(); back.hidden = true; }
+  // يحط الزرار في القايمة الجانبية تحت التقارير، ولو مفيش قايمة يفضل زرار عايم
+  var nav = null, icon = '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>';
+  function place() {
+    var rep = sid && Array.from(document.querySelectorAll('button')).find(function (b) {
+      return b !== nav && (b.textContent.trim() || b.title || b.getAttribute('aria-label')) === 'التقارير' &&
+        b.className.indexOf('flex-col') < 0 && b.getClientRects().length;
+    });
+    if (!rep) { if (nav) nav.remove(); nav = null; fab.hidden = false; return; }
+    fab.hidden = true;
+    var others = Array.from(rep.parentElement.children).filter(function (b) { return b !== nav && b.tagName === 'BUTTON'; });
+    var idle = others.find(function (b) { return others.filter(function (o) { return o.className === b.className; }).length > 1; }) || rep;
+    var key = idle.className + rep.innerHTML.length;
+    if (nav && nav.dataset.key === key && rep.nextElementSibling === nav) return;
+    if (nav) nav.remove();
+    nav = rep.cloneNode(true); nav.className = idle.className; nav.dataset.key = key;
+    var svg = nav.querySelector('svg'); if (svg) svg.innerHTML = icon;
+    var walk = document.createTreeWalker(nav, NodeFilter.SHOW_TEXT), n;
+    while ((n = walk.nextNode())) n.nodeValue = n.nodeValue.replace('التقارير', 'المصروفات');
+    if (nav.title) nav.title = 'المصروفات';
+    if (nav.hasAttribute('aria-label')) nav.setAttribute('aria-label', 'المصروفات');
+    nav.onclick = fab.onclick;
+    rep.after(nav);
+  }
+
+  function stop() { offs.forEach(function (f) { f(); }); offs = []; sid = null; items = []; paid = {p: [], w: []}; fab.remove(); if (nav) nav.remove(); nav = null; back.hidden = true; }
   function start(id) {
     if (sid === id) return;
     offs.splice(1).forEach(function (f) { f(); });
     sid = id; if (!id) { fab.remove(); back.hidden = true; return; }
     items = get('sfx-' + id) || []; paid = get('sfx-pay-' + id) || {p: [], w: []};
-    document.body.append(fab, back);
+    document.body.append(fab, back); place(); window.onresize = place;
     function watch(ref, cb) { offs.push(S.on(S.query(ref, S.where('studioId', '==', sid)), cb, function (e) { console.warn('[sfx]', e.code); })); }
     watch(S.collection(S.db, 'expenses'), function (s) {
       if (s.metadata.fromCache) return;
@@ -140,11 +164,11 @@
         put('sfx-me-' + uid, {sid: id, name: name}); start(id);
       }));
     });
-    var t; new MutationObserver(function () { clearTimeout(t); t = setTimeout(report, 200); }).observe(document.body, {childList: true, subtree: true});
+    var t; new MutationObserver(function () { clearTimeout(t); t = setTimeout(function () { place(); report(); }, 200); }).observe(document.body, {childList: true, subtree: true});
   }
   var css = h('style');
-  css.textContent = '.sfx-fab{position:fixed;left:16px;bottom:16px;z-index:40;background:#162032;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700}' +
-    '.sfx-back{position:fixed;inset:0;z-index:60;background:#0f172a99;display:flex;align-items:center;justify-content:center;padding:12px}.sfx-back[hidden]{display:none}' +
+  css.textContent = '.sfx-fab{position:fixed;left:16px;bottom:80px;z-index:40;background:#162032;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700}' +
+    '.sfx-fab[hidden]{display:none}.sfx-back{position:fixed;inset:0;z-index:60;background:#0f172a99;display:flex;align-items:center;justify-content:center;padding:12px}.sfx-back[hidden]{display:none}' +
     '.sfx-box{background:#fff;color:#0f172a;border-radius:20px;padding:20px;width:min(640px,100%);max-height:92vh;overflow:auto}' +
     '.sfx-top,.sfx-row{display:flex;gap:10px;align-items:center;justify-content:space-between}.sfx-row{border-bottom:1px solid #e2e8f0;padding:8px 0}.sfx-row>div{flex:1}' +
     '.sfx-row small{display:block;color:#64748b}.sfx-cards{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.sfx-card{flex:1;min-width:140px;border:1px solid #e2e8f0;border-radius:14px;padding:12px}' +
