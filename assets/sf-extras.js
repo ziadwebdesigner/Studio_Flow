@@ -190,7 +190,7 @@
     '#root aside:not(:hover):not(:has(:focus-visible)) :is(nav button>span>span,nav button>span+span,div.truncate,button>span,div:first-child>button){display:none}' +
     '#root aside:not(:hover):not(:has(:focus-visible)) nav{padding-inline:10px}#root aside:not(:hover):not(:has(:focus-visible)) nav button{justify-content:center}' +
     '#root aside:not(:hover):not(:has(:focus-visible)) nav button>span:first-child{display:flex}}' +
-    '@media(max-width:1023px){body.sf-open #root aside{display:flex!important;position:fixed;top:0;bottom:0;right:0;height:100%;width:264px;z-index:60;box-shadow:0 0 0 100vmax rgba(15,23,42,.55)}' +
+    '@media(max-width:1023px){body.sf-open #root aside{display:flex!important;flex-direction:column;overflow-y:auto;position:fixed;top:0;bottom:0;right:0;height:100%;width:264px;z-index:1000;box-shadow:0 0 0 100vmax rgba(15,23,42,.55)}' +
     '#root nav.fixed.bottom-0{display:none}.sf-btn{min-height:44px}.sf-back{align-items:flex-end}.sf-panel{width:100%;border-radius:18px 18px 0 0}}';
   document.head.appendChild(el('style', '', css));
 
