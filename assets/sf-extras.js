@@ -7,45 +7,110 @@
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text.slice(0, el.maxLength > 0 ? el.maxLength : 1000));
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }
-  function btn(text, on, click) {
-    var b = document.createElement('button');
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text) e.textContent = text;
+    return e;
+  }
+  function btn(text, cls, click) {
+    var b = el('button', 'sf-btn ' + (cls || ''), text);
     b.type = 'button';
-    b.textContent = text;
-    b.style.cssText = 'padding:6px 12px;border-radius:10px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid ' +
-      (on ? '#2563eb;background:#2563eb;color:#fff' : '#cbd5e1;background:#fff;color:#334155');
     b.onclick = click;
     return b;
   }
-  function row() {
-    var d = document.createElement('div');
-    d.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;margin-top:8px';
-    return d;
+  function toast(text) {
+    var t = el('div', 'sf-toast', text);
+    t.setAttribute('role', 'status');
+    document.body.appendChild(t);
+    setTimeout(function () { t.remove(); }, 1800);
   }
-  // قائمة اختيارات يضيفها المستخدم: ضغطة تختار، و × تحذف
-  function custom(box, key, addLabel, isOn, pick, redraw) {
-    load(key).forEach(function (name) {
-      var wrap = document.createElement('span');
-      wrap.style.cssText = 'display:inline-flex;gap:2px';
-      wrap.appendChild(btn(name, isOn(name), function () { pick(name); }));
-      wrap.appendChild(btn('×', false, function () {
-        if (!confirm('حذف «' + name + '»؟')) return;
-        save(key, load(key).filter(function (x) { return x !== name; }));
-        redraw();
-      }));
-      box.appendChild(wrap);
+
+  // نافذة إدارة الاختصارات لمكان واحد
+  function manage(key, title, done) {
+    var back = el('div', 'sf-back'), panel = el('div', 'sf-panel');
+    var input = el('input', 'sf-input'), list = el('div', 'sf-row sf-list');
+    var picked = [], editing = null;
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', title);
+    input.maxLength = 60;
+    function close() { back.remove(); done(); }
+    function reset() { picked = []; editing = null; input.value = ''; draw(); }
+    function submit() {
+      var name = input.value.trim(), items = load(key);
+      if (!name) return input.focus();
+      if (name !== editing && items.indexOf(name) >= 0) return toast('الاختصار موجود بالفعل');
+      if (editing) items[items.indexOf(editing)] = name; else items.push(name);
+      save(key, items);
+      toast(editing ? 'تم التعديل' : 'تمت الإضافة');
+      reset();
+    }
+    var add = btn('إضافة', 'sf-on', submit);
+    var edit = btn('تعديل', '', function () {
+      editing = picked[0];
+      input.value = editing;
+      add.textContent = 'حفظ';
+      input.focus();
     });
-    box.appendChild(btn(addLabel, false, function () {
-      var name = (prompt('اكتب الاختيار الجديد') || '').trim().slice(0, 60);
-      if (!name) return;
-      var list = load(key);
-      if (list.indexOf(name) < 0) { list.push(name); save(key, list); }
-      redraw();
-    }));
+    var del = btn('حذف', 'sf-del', function () {
+      // تأكيد بضغطة تانية على نفس الزر
+      if (!del.dataset.ok) { del.dataset.ok = '1'; del.textContent = 'تأكيد حذف ' + picked.length + '؟'; return; }
+      save(key, load(key).filter(function (x) { return picked.indexOf(x) < 0; }));
+      toast('تم الحذف');
+      reset();
+    });
+    function draw() {
+      list.textContent = '';
+      var items = load(key);
+      if (!items.length) list.appendChild(el('p', 'sf-empty', 'مفيش اختصارات لسه. اكتب أول واحد فوق.'));
+      items.forEach(function (name) {
+        var on = picked.indexOf(name) >= 0;
+        var b = btn(name, on ? 'sf-on' : '', function () {
+          if (on) picked.splice(picked.indexOf(name), 1); else picked.push(name);
+          editing = null; input.value = ''; draw();
+        });
+        b.setAttribute('aria-pressed', on);
+        list.appendChild(b);
+      });
+      add.textContent = 'إضافة';
+      edit.disabled = picked.length !== 1;
+      del.disabled = !picked.length;
+      del.textContent = 'حذف';
+      delete del.dataset.ok;
+    }
+    input.placeholder = 'اختصار جديد';
+    input.onkeydown = function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); submit(); }
+    };
+    back.onclick = function (e) { e.stopPropagation(); if (e.target === back) close(); };
+    back.onkeydown = function (e) { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    var top = el('div', 'sf-line'), head = el('div', 'sf-line'), foot = el('div', 'sf-line sf-foot');
+    head.appendChild(el('strong', 'sf-title', title));
+    head.appendChild(btn('إغلاق', '', close));
+    top.appendChild(input); top.appendChild(add);
+    foot.appendChild(edit); foot.appendChild(del);
+    [head, top, list, foot].forEach(function (n) { panel.appendChild(n); });
+    back.appendChild(panel);
+    document.body.appendChild(back);
+    draw();
+    input.focus();
+  }
+
+  function chips(box, key, title, isOn, pick, redraw) {
+    load(key).forEach(function (name) {
+      box.appendChild(btn(name, isOn(name) ? 'sf-on' : '', function () { pick(name); }));
+    });
+    box.appendChild(btn('⚙️ إدارة الاختصارات', 'sf-manage', function () { manage(key, title, redraw); }));
   }
 
   function payment(notes) {
-    var box = document.createElement('div');
-    notes.parentElement.appendChild(box);
+    var box = el('div', 'sf-pay');
+    // قبل حالة الحجز، ولو مش موجودة يتحط عند الملاحظات
+    var status = Array.prototype.filter.call((notes.form || document).querySelectorAll('span'), function (x) {
+      return x.textContent === 'حالة الحجز';
+    })[0];
+    if (status) status.parentElement.parentElement.insertBefore(box, status.parentElement);
+    else notes.parentElement.appendChild(box);
     function current() {
       var line = notes.value.split('\n').filter(function (l) { return l.indexOf(TAG) === 0; })[0];
       return line ? line.slice(TAG.length).split(' - ') : [];
@@ -57,20 +122,21 @@
       draw();
     }
     function draw() {
-      var sub = current()[1];
+      var sub = current().slice(1).join(' - ');
       box.textContent = '';
-      var main = row();
-      ['استلام نقدي', 'تحويل'].forEach(function (t) {
-        main.appendChild(btn(t, type === t, function () { type = t; set(t); }));
+      box.appendChild(el('span', 'sf-title', 'طريقة الدفع'));
+      var main = el('div', 'sf-two');
+      [['استلام نقدي', '💵 نقدي'], ['تحويل', '📲 تحويل']].forEach(function (t) {
+        main.appendChild(btn(t[1], 'sf-big ' + (type === t[0] ? 'sf-on' : ''), function () { type = t[0]; set(type); }));
       });
       box.appendChild(main);
-      var second = row();
+      var second = el('div', 'sf-row');
       if (type === 'تحويل') {
         ['كاش', 'انستا'].forEach(function (s) {
-          second.appendChild(btn(s, sub === s, function () { set(type + ' - ' + s); }));
+          second.appendChild(btn(s, sub === s ? 'sf-on' : '', function () { set(type + ' - ' + s); }));
         });
       } else if (type === 'استلام نقدي') {
-        custom(second, 'sf-cash-options', '＋ إضافة اختيار', function (n) { return sub === n; },
+        chips(second, 'sf-cash-options', 'اختصارات النقدي', function (n) { return sub === n; },
           function (n) { set(type + ' - ' + n); }, draw);
       }
       box.appendChild(second);
@@ -79,17 +145,58 @@
   }
 
   function shortcuts(input) {
-    var box = row();
+    var box = el('div', 'sf-row');
     input.parentElement.appendChild(box);
     function draw() {
       box.textContent = '';
-      custom(box, 'sf-desc-shortcuts', '＋ إضافة اختصار', function () { return false; },
-        function (n) { write(input, input.value.trim() ? input.value.trim() + '، ' + n : n); }, draw);
+      chips(box, 'sf-desc-shortcuts', 'اختصارات الوصف', function () { return false; }, function (n) {
+        var parts = input.value.trim() ? input.value.trim().split('، ') : [];
+        if (parts.indexOf(n) < 0) parts.push(n);
+        write(input, parts.join('، '));
+      }, draw);
     }
     draw();
   }
 
+  // القائمة الجانبية على الموبايل
+  function menu() {
+    var aside = document.querySelector('#root aside'), head = aside && aside.parentElement.querySelector('header.lg\\:hidden');
+    if (!head || head.querySelector('.sf-burger')) return;
+    var b = btn('☰', 'sf-burger', function (e) { e.stopPropagation(); document.body.classList.toggle('sf-open'); });
+    b.setAttribute('aria-label', 'القائمة');
+    head.insertBefore(b, head.firstChild);
+  }
+  document.addEventListener('click', function (e) {
+    if (!document.body.classList.contains('sf-open')) return;
+    var aside = document.querySelector('#root aside');
+    if (!aside || !aside.contains(e.target) || e.target.closest('button')) document.body.classList.remove('sf-open');
+  });
+
+  var css = '.sf-btn{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer}' +
+    '.sf-btn.sf-on{background:#2563eb;border-color:#2563eb;color:#fff}.sf-btn:disabled{opacity:.4;cursor:default}' +
+    '.sf-del:enabled:hover,.sf-del[data-ok]{background:#dc2626;border-color:#dc2626;color:#fff}.sf-manage{border-style:dashed;color:#2563eb}' +
+    '.sf-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.sf-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.sf-big{min-height:48px;font-size:15px}' +
+    '.sf-title{display:block;font-size:13px;font-weight:700;color:#1e293b}' +
+    '.sf-back{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center}' +
+    '.sf-panel{direction:rtl;background:#fff;width:min(440px,100%);max-height:80vh;display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:16px}' +
+    '.sf-line{display:flex;gap:8px;align-items:center;justify-content:space-between}.sf-foot>*{flex:1}' +
+    '.sf-input{flex:1;min-width:0;height:44px;padding:0 12px;border:1px solid #cbd5e1;border-radius:10px;font-size:16px;color:#0f172a}' +
+    '.sf-list{overflow-y:auto;min-height:60px;margin:0;align-content:flex-start}.sf-empty{font-size:13px;color:#64748b}' +
+    '.sf-toast{position:fixed;z-index:10000;top:16px;left:50%;transform:translateX(-50%);background:#162032;color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;white-space:nowrap}' +
+    '.sf-burger{background:transparent;color:#fff;border-color:#475569;font-size:20px}' +
+    '@media(min-width:1024px){.sf-burger{display:none}' +
+    '#root aside{width:72px!important;overflow:hidden;z-index:50;transition:width .2s,margin .2s}' +
+    '#root aside:hover,#root aside:has(:focus-visible){width:256px!important;margin-inline-end:-184px}' +
+    '#root aside:not(:hover):not(:has(:focus-visible)) :is(nav button>span>span,nav button>span+span,div.truncate,button>span,div:first-child>button){display:none}' +
+    '#root aside:not(:hover):not(:has(:focus-visible)) nav{padding-inline:10px}#root aside:not(:hover):not(:has(:focus-visible)) nav button{justify-content:center}' +
+    '#root aside:not(:hover):not(:has(:focus-visible)) nav button>span:first-child{display:flex}}' +
+    '@media(max-width:1023px){body.sf-open #root aside{display:flex!important;position:fixed;top:0;bottom:0;right:0;height:100%;width:264px;z-index:60;box-shadow:0 0 0 100vmax rgba(15,23,42,.55)}' +
+    '#root nav.fixed.bottom-0{display:none}.sf-btn{min-height:44px}.sf-back{align-items:flex-end}.sf-panel{width:100%;border-radius:18px 18px 0 0}}';
+  document.head.appendChild(el('style', '', css));
+
   function scan() {
+    menu();
+    document.querySelectorAll('input[type="number"]:not([inputmode])').forEach(function (i) { i.setAttribute('inputmode', 'decimal'); });
     var notes = document.getElementById('wb-notes');
     if (notes && !notes.dataset.sf) { notes.dataset.sf = '1'; payment(notes); }
     var desc = document.querySelector('input[placeholder^="مثال: صور خطوبة"]');
