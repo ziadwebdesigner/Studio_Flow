@@ -102,7 +102,7 @@
   }
 
   // يحط الزرار في القايمة الجانبية تحت التقارير، ولو مفيش قايمة يفضل زرار عايم
-  var nav = null, icon = '<path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/>';
+  var nav = null, icon = '<path d="M12 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01M19 22v-6M16 19l3-3 3 3"/>';
   function place() {
     var rep = sid && Array.from(document.querySelectorAll('button')).find(function (b) {
       return b !== nav && (b.textContent.trim() || b.title || b.getAttribute('aria-label')) === 'التقارير' &&
