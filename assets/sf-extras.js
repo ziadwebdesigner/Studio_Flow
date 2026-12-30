@@ -225,48 +225,43 @@
     });
   }
   function message(o, url) {
-    var back = el('div', 'sf-back'), panel = el('div', 'sf-panel'), head = el('div', 'sf-line'), list = el('div', 'sf-row sf-short');
-    var text = el('textarea', 'sf-input sf-area'), form = el('div', 'sf-new');
-    var title = el('input', 'sf-input'), body = el('textarea', 'sf-input sf-area'), vars = el('div', 'sf-row'), editing = -1;
-    title.placeholder = 'اسم الاختصار (مثلًا: الصور جاهزة)'; title.maxLength = 40;
-    body.placeholder = 'نص الرسالة'; body.maxLength = 600;
-    text.placeholder = 'اختار اختصار أو اكتب الرسالة هنا';
-    form.hidden = true;
-    head.append(el('strong', 'sf-title', 'رسالة لـ ' + o.clientName), btn('إغلاق', '', function () { back.remove(); }));
-    Object.keys(VARS).forEach(function (k) {
-      vars.appendChild(btn(k.split('_').join(' '), '', function () { body.setRangeText('{' + k + '}', body.selectionStart, body.selectionEnd, 'end'); body.focus(); }));
-    });
-    function openForm(i) {
-      var t = i < 0 ? '' : load('sf-wa-templates')[i];
-      editing = i; form.hidden = false; title.value = t.split('\n')[0]; body.value = t.split('\n').slice(1).join('\n'); title.focus();
+    var back = el('div', 'sf-back'), panel = el('div', 'sf-panel'), head = el('div', 'sf-line'), list = el('div', 'sf-msgs');
+    var body = el('textarea', 'sf-input sf-area'), editing = -1, K = 'sf-wa-templates';
+    body.placeholder = 'اكتب الرسالة هنا...'; body.maxLength = 600;
+    // الرسايل القديمة كان أول سطر فيها اسم الاختصار
+    function textOf(t) { return t.charAt(0) === '\u0002' ? t.slice(1) : t.split('\n').slice(1).join('\n'); }
+    function grow() { body.style.height = 'auto'; body.style.height = body.scrollHeight + 2 + 'px'; }
+    body.oninput = grow;
+    // اسم العميل بيتحط في أول الرسالة لوحده
+    function send(t) {
+      var m = 'أهلًا ' + o.clientName + '،\n' + fill(t, o);
+      window.open(url.split('?')[0] + '?text=' + encodeURIComponent(m), '_blank', 'noopener');
+      back.remove();
     }
     function draw() {
       list.textContent = '';
-      load('sf-wa-templates').forEach(function (t, i) {
-        var g = el('span', 'sf-tpl');
+      load(K).forEach(function (t, i) {
+        var row = el('div', 'sf-msg');
         var del = btn('×', 'sf-del', function () {
           if (!del.dataset.ok) { del.dataset.ok = '1'; del.textContent = 'تأكيد؟'; return; }
-          var a = load('sf-wa-templates'); a.splice(i, 1); save('sf-wa-templates', a); form.hidden = true; draw();
+          var a = load(K); a.splice(i, 1); save(K, a); editing = -1; body.value = ''; draw();
         });
-        g.append(btn(t.split('\n')[0], '', function () { text.value = fill(t.split('\n').slice(1).join('\n'), o); }),
-          btn('✎', '', function () { openForm(i); }), del);
-        list.appendChild(g);
+        row.append(btn(textOf(t), 'sf-send', function () { send(textOf(t)); }),
+          btn('✎', '', function () { editing = i; body.value = textOf(t); grow(); body.focus(); }), del);
+        list.appendChild(row);
       });
-      list.appendChild(btn('＋ إضافة اختصار', 'sf-manage', function () { openForm(-1); }));
     }
-    form.append(title, body, vars, btn('حفظ الاختصار', 'sf-on', function () {
-      var n = title.value.trim(), b = body.value.trim(), a = load('sf-wa-templates');
-      if (!n || !b) return toast('اكتب الاسم والرسالة');
-      if (editing < 0) a.push(n + '\n' + b); else a[editing] = n + '\n' + b;
-      save('sf-wa-templates', a); form.hidden = true; draw();
-    }));
-    var send = btn('📲 فتح واتساب', 'sf-on sf-big', function () {
-      var m = text.value.trim();
-      window.open(url.split('?')[0] + (m ? '?text=' + encodeURIComponent(m) : ''), '_blank', 'noopener');
-      back.remove();
+    head.append(el('strong', 'sf-title', 'رسالة لـ ' + o.clientName), btn('إغلاق', '', function () { back.remove(); }));
+    var keep = btn('💾 حفظ الرسالة', '', function () {
+      var t = body.value.trim(), a = load(K);
+      if (!t) return body.focus();
+      if (editing < 0) a.push('\u0002' + t); else a[editing] = '\u0002' + t;
+      save(K, a); editing = -1; body.value = ''; grow(); draw();
     });
+    var go = btn('📲 إرسال', 'sf-on', function () { var t = body.value.trim(); if (!t) return body.focus(); send(t); });
+    var foot = el('div', 'sf-line sf-foot'); foot.append(go, keep);
     back.onclick = function (e) { if (e.target === back) back.remove(); };
-    panel.append(head, list, form, text, send); back.appendChild(panel); document.body.appendChild(back); draw();
+    panel.append(head, list, body, foot); back.appendChild(panel); document.body.appendChild(back); draw();
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[title="مراسلة العميل على واتساب"]');
@@ -293,8 +288,9 @@
     if (!aside || !aside.contains(e.target) || e.target.closest('button')) document.body.classList.remove('sf-open');
   });
 
-  var css = '.sf-panel{overflow-y:auto}#root article{padding:12px!important}#root article h3{font-size:15px}#root article button,#root article a{height:32px}#root article [class*="min-h-"]{min-height:0}#root article [class*="mt-3"]{margin-top:8px}@media(min-width:1280px){#root div[class*="xl:grid-cols-3"]:has(article){grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}}' +
-    '.sf-area{flex:none;height:90px;padding:8px 12px;font-size:14px}.sf-new{display:flex;flex-direction:column;gap:8px}.sf-new[hidden]{display:none}.sf-new .sf-input:not(.sf-area){flex:none}.sf-short{max-height:140px;overflow-y:auto;margin:0}.sf-tpl{display:inline-flex;gap:2px}' +
+  var css = '.sf-msgs{display:flex;flex-direction:column;gap:8px}.sf-msg{display:flex;gap:6px;align-items:stretch}.sf-msg .sf-send{flex:1;text-align:right;white-space:pre-wrap;line-height:1.7;padding:10px 12px}' +
+    '.sf-panel{overflow-y:auto}#root article{padding:12px!important}#root article h3{font-size:15px}#root article button,#root article a{height:32px}#root article [class*="min-h-"]{min-height:0}#root article [class*="mt-3"]{margin-top:8px}@media(min-width:1280px){#root div[class*="xl:grid-cols-3"]:has(article){grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}}' +
+    '.sf-area{flex:none;min-height:110px;padding:10px 12px;font-size:16px;line-height:1.7;resize:none;overflow:hidden}.sf-panel>*{flex-shrink:0}.sf-new .sf-row{margin:0}.sf-new{display:flex;flex-direction:column;gap:8px}.sf-new[hidden]{display:none}.sf-new .sf-input:not(.sf-area){flex:none}.sf-short{max-height:140px;overflow-y:auto;margin:0}.sf-tpl{display:inline-flex;gap:2px}' +
     '.sf-btn{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer}' +
     '.sf-btn.sf-on{background:#2563eb;border-color:#2563eb;color:#fff}.sf-btn:disabled{opacity:.4;cursor:default}' +
     '.sf-del:enabled:hover,.sf-del[data-ok]{background:#dc2626;border-color:#dc2626;color:#fff}.sf-manage{border-style:dashed;color:#2563eb}' +
