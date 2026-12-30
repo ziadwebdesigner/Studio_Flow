@@ -293,7 +293,7 @@
     if (!aside || !aside.contains(e.target) || e.target.closest('button')) document.body.classList.remove('sf-open');
   });
 
-  var css = '.sf-panel{overflow-y:auto}@media(min-width:1024px){div.max-h-\\[92vh\\]:has(#order-modal-title),[aria-label="إضافة حجز عرسان جديد"]>div,[aria-label="تعديل حجز عرسان"]>div{max-width:860px!important;max-height:98vh!important;height:98vh}[role="dialog"]:has(#order-modal-title),[aria-label="إضافة حجز عرسان جديد"],[aria-label="تعديل حجز عرسان"]{padding:1vh!important}}' +
+  var css = '.sf-panel{overflow-y:auto}#root article{padding:12px!important}#root article h3{font-size:15px}#root article button,#root article a{height:32px}#root article [class*="min-h-"]{min-height:0}#root article [class*="mt-3"]{margin-top:8px}@media(min-width:1280px){#root div[class*="xl:grid-cols-3"]:has(article){grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}}' +
     '.sf-area{flex:none;height:90px;padding:8px 12px;font-size:14px}.sf-new{display:flex;flex-direction:column;gap:8px}.sf-new[hidden]{display:none}.sf-new .sf-input:not(.sf-area){flex:none}.sf-short{max-height:140px;overflow-y:auto;margin:0}.sf-tpl{display:inline-flex;gap:2px}' +
     '.sf-btn{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer}' +
     '.sf-btn.sf-on{background:#2563eb;border-color:#2563eb;color:#fff}.sf-btn:disabled{opacity:.4;cursor:default}' +
