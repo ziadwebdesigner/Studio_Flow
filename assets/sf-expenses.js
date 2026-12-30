@@ -82,24 +82,104 @@
     }));
     report();
   }
-  // يضيف مصروفات اليوم جوه كارت حركة التحصيل في التقارير
-  function report() {
-    var head = Array.from(document.querySelectorAll('h2,h3,h4')).find(function (e) { return e.textContent.indexOf('حركة التحصيل المالي') >= 0; });
-    if (!head || !sid) return;
-    var m = head.textContent.match(/(\d{2})-(\d{2})-(\d{4})/); if (!m) return;
-    var d = m[3] + '-' + m[2] + '-' + m[1], l = all().filter(function (x) { return x.date === d; });
-    var host = head.parentElement.parentElement, old = host.querySelector('.sfx-report');
-    var key = d + '|' + collected(d) + '|' + JSON.stringify(l.map(function (x) { return [x.id, x.amount, x.description, x.takenBy]; }));
+  // تعديل كروت الرئيسية والتقارير من غير ما نغيّر عناصر البرنامج نفسها (بنخفيها ونحط بدالها)
+  var orders = [], rows = [], view = h('div', 'sfx-back'), vbox = h('div', 'sfx-box'), pageDay = day();
+  view.appendChild(vbox); view.hidden = true;
+  view.onclick = function (e) { if (e.target === view) view.hidden = true; };
+  var clean = function (s) { return (s || '').replace(/[\u064B-\u0652]/g, '').trim(); };
+  var num = function (e) { return parseFloat(e.textContent.replace(/[^\d.\-]/g, '')) || 0; };
+  function labelled(text) {
+    return Array.from(document.querySelectorAll('p,span,div,h3,h4')).find(function (e) {
+      return !e.children.length && !e.closest('.sfx-back,.sfx-own') && clean(e.textContent) === clean(text);
+    });
+  }
+  function own(parent, after, key, build) {
+    var old = parent.querySelector(':scope > .sfx-own');
     if (old && old.dataset.key === key) return;
     if (old) old.remove();
-    if (!l.length) return;
-    var w = h('div', 'sfx-report'); w.dataset.key = key;
-    var net = collected(d) - sum(l);
-    w.append(h('b', '', 'المصروفات'));
-    l.forEach(function (x) { w.appendChild(row(x)); });
-    w.append(card('الصافي بعد المصروفات', money(net), net < 0 ? 'sfx-red' : ''));
-    head.parentElement.after(w);
+    var w = h('div', 'sfx-own'); w.dataset.key = key; build(w);
+    if (after) after.after(w); else parent.appendChild(w);
   }
+  function minus(valueEl, exp, cls) {
+    var card = valueEl.parentElement, net = num(valueEl) - exp;
+    if (!exp) { var o = card.querySelector(':scope > .sfx-own'); if (o) o.remove(); valueEl.classList.remove('sfx-hide'); return; }
+    valueEl.classList.add('sfx-hide');
+    own(card, valueEl, net + '|' + exp, function (w) {
+      var v = h('div', valueEl.className.replace('sfx-hide', ''), money(net)); if (net < 0) v.classList.add('sfx-red');
+      w.append(v, h('small', 'sfx-red', money(-exp) + ' مصروفات'));
+    });
+  }
+  function report() {
+    if (!sid) return;
+    var head = Array.from(document.querySelectorAll('h2,h3,h4')).find(function (e) { return e.textContent.indexOf('حركة التحصيل المالي') >= 0; });
+    var m = head && head.textContent.match(/(\d{2})-(\d{2})-(\d{4})/);
+    pageDay = m ? m[3] + '-' + m[2] + '-' + m[1] : day();
+    var l = all().filter(function (x) { return x.date === pageDay; }), exp = sum(l);
+    var home = labelled('إجمالي حساب اليوم');
+    if (home && home.nextElementSibling) minus(home.nextElementSibling, sum(all().filter(function (x) { return x.date === day(); })));
+    if (!m) return;
+    [['إجمالي العملاء', 'clients'], ['إجمالي طلبات التصوير', 'reg'], ['الطلبات التي تم تصويرها', 'shot'],
+      ['المحصّل خلال اليوم', 'paid'], ['المتبقي على العملاء', 'due'], ['إجمالي قيمة الطلبات', 'exp']].forEach(function (c) {
+      var lb = labelled(c[0]); if (!lb) return;
+      var card = lb.parentElement; card.dataset.sfx = c[1];
+      if (c[1] === 'paid' && lb.nextElementSibling) minus(lb.nextElementSibling, exp);
+      if (c[1] === 'exp') {
+        Array.from(card.children).forEach(function (k) { if (!k.classList.contains('sfx-own')) k.classList.add('sfx-hide'); });
+        own(card, null, String(exp), function (w) {
+          w.append(h('div', lb.className.replace('sfx-hide', ''), 'المصروفات'), h('div', 'sfx-num sfx-red', money(exp)), h('small', '', l.length + ' مصروف'));
+        });
+      }
+    });
+    var box2 = head; while (box2.parentElement && String(box2.className).indexOf('rounded') < 0) box2 = box2.parentElement;
+    var header = Array.from(box2.children).find(function (k) { return k.contains(head); });
+    var body = header && header.nextElementSibling; if (!body) return;
+    var total = Array.from(header.querySelectorAll('span,div,p,strong')).find(function (e) { return !e.children.length && !e.closest('.sfx-own') && e.textContent.indexOf('ج') >= 0; });
+    if (total) minus(total, exp);
+    if (/^P$/.test(body.tagName)) body.classList.toggle('sfx-hide', !!l.length);
+    var host = /^P$/.test(body.tagName) ? box2 : body;
+    var key = pageDay + JSON.stringify(l.map(function (x) { return [x.id, x.amount, x.description, x.takenBy]; }));
+    own(host, host === box2 ? header : null, key, function (w) { l.forEach(function (x) { w.appendChild(row(x)); }); });
+    var mine = host.querySelector(':scope > .sfx-own'); if (mine && host.firstChild !== mine && host !== box2) host.prepend(mine);
+  }
+
+  function entries(type) {
+    var d = pageDay, byId = {}; orders.forEach(function (o) { byId[o.id] = o; });
+    var pays = paid.p.concat(paid.w).filter(function (p) { return p.paymentDate === d; });
+    var name = function (o, id) { return o ? o.clientName : 'طلب محذوف ' + String(id || '').slice(-6); };
+    var line = function (o, amount, note) { return {title: o.clientName, sub: o.receiptNumber + (note ? ' · ' + note : ''), amount: amount}; };
+    var reg = orders.filter(function (o) { return o.orderDate === d; });
+    var shot = orders.filter(function (o) { return (o.shootDate || o.orderDate) === d; });
+    if (type === 'reg') return reg.map(function (o) { return line(o, o.totalPrice); });
+    if (type === 'shot') return shot.map(function (o) { return line(o, o.totalPrice); });
+    if (type === 'due') return reg.concat(shot.filter(function (o) { return reg.indexOf(o) < 0; }))
+      .filter(function (o) { return o.remainingAmount > 0; }).map(function (o) { return line(o, o.remainingAmount, 'باقي'); });
+    var ex = all().filter(function (x) { return x.date === d; }).map(function (x) { return {title: x.description, sub: 'أخدها: ' + x.takenBy, amount: -x.amount}; });
+    if (type === 'exp') return ex;
+    if (type === 'paid') return pays.map(function (p) {
+      var id = p.orderId || p.weddingId, o = byId[id];
+      return {title: p.weddingId ? 'حجز عرسان' : name(o, id), sub: o ? o.receiptNumber : '', amount: +(p.appliedAmount != null ? p.appliedAmount : p.amount)};
+    }).concat(ex);
+    var seen = {}; reg.concat(shot).forEach(function (o) { seen[o.id] = 1; }); pays.forEach(function (p) { if (p.orderId) seen[p.orderId] = 1; });
+    return Object.keys(seen).map(function (id) { return {title: name(byId[id], id), sub: byId[id] ? byId[id].receiptNumber : ''}; });
+  }
+  var titles = {clients: 'عملاء اليوم', reg: 'طلبات التصوير', shot: 'الطلبات اللي اتصورت', paid: 'المحصّل والمصروفات', due: 'المتبقي على العملاء', exp: 'المصروفات'};
+  function open(type) {
+    var l = entries(type), x = h('button', '', 'إغلاق'), top = h('div', 'sfx-top'), q = h('input'), box3 = h('div');
+    x.onclick = function () { view.hidden = true; };
+    top.append(h('b', '', titles[type] + ' (' + l.length + ') · ' + pageDay), x);
+    q.placeholder = 'بحث بالاسم أو رقم الطلب'; q.className = 'sfx-q';
+    function draw() {
+      var f = l.filter(function (i) { return (i.title + ' ' + i.sub).indexOf(q.value.trim()) >= 0; });
+      box3.replaceChildren.apply(box3, f.map(function (i) {
+        var r = h('div', 'sfx-row'), t = h('div'); t.append(h('b', '', i.title), h('small', '', i.sub)); r.appendChild(t);
+        if (i.amount != null) r.appendChild(h('strong', i.amount < 0 ? 'sfx-red' : '', money(i.amount)));
+        return r;
+      }));
+      if (!f.length) box3.appendChild(h('p', '', 'مفيش حاجة'));
+    }
+    q.oninput = draw; vbox.replaceChildren(top, q, box3); draw(); view.hidden = false;
+  }
+  document.addEventListener('click', function (e) { var c = e.target.closest('[data-sfx]'); if (c && sid) open(c.dataset.sfx); });
 
   // يحط الزرار في القايمة الجانبية تحت التقارير، ولو مفيش قايمة يفضل زرار عايم
   var nav = null, icon = '<path d="M12 18H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01M19 22v-6M16 19l3-3 3 3"/>';
@@ -125,13 +205,13 @@
     rep.after(nav);
   }
 
-  function stop() { offs.forEach(function (f) { f(); }); offs = []; sid = null; items = []; paid = {p: [], w: []}; fab.remove(); if (nav) nav.remove(); nav = null; back.hidden = true; }
+  function stop() { offs.forEach(function (f) { f(); }); offs = []; sid = null; items = []; orders = []; view.hidden = true; paid = {p: [], w: []}; fab.remove(); if (nav) nav.remove(); nav = null; back.hidden = true; }
   function start(id) {
     if (sid === id) return;
     offs.splice(1).forEach(function (f) { f(); });
     sid = id; if (!id) { fab.remove(); back.hidden = true; return; }
     items = get('sfx-' + id) || []; paid = get('sfx-pay-' + id) || {p: [], w: []};
-    document.body.append(fab, back); place(); window.onresize = place;
+    orders = get('sfx-orders-' + id) || []; document.body.append(fab, back, view); place(); window.onresize = place;
     function watch(ref, cb) { offs.push(S.on(S.query(ref, S.where('studioId', '==', sid)), cb, function (e) { console.warn('[sfx]', e.code); })); }
     watch(S.collection(S.db, 'expenses'), function (s) {
       if (s.metadata.fromCache) return;
@@ -144,10 +224,14 @@
     [['p', 'payments'], ['w', 'weddingPayments']].forEach(function (c) {
       watch(S.group(S.db, c[1]), function (s) {
         if (s.metadata.fromCache && s.empty) return;
-        paid[c[0]] = s.docs.map(function (d) { var x = d.data(); return {paymentDate: x.paymentDate || (x.createdAt && day(x.createdAt.toDate())), appliedAmount: x.appliedAmount, amount: x.amount}; });
+        paid[c[0]] = s.docs.map(function (d) { var x = d.data(); return {orderId: x.orderId, weddingId: x.weddingId, paymentDate: x.paymentDate || (x.createdAt && day(x.createdAt.toDate())), appliedAmount: x.appliedAmount, amount: x.amount}; });
         put('sfx-pay-' + sid, paid); render();
       });
     });
+    offs.push(S.on(S.query(S.collection(S.db, 'orders'), S.where('ownerId', '==', sid)), function (s) {
+      if (s.metadata.fromCache && s.empty) return;
+      orders = s.docs.map(function (d) { var x = d.data(); x.id = d.id; return x; }); put('sfx-orders-' + sid, orders); report();
+    }, function (e) { console.warn('[sfx]', e.code); }));
     out().forEach(send); render();
   }
   function boot() {
@@ -164,10 +248,11 @@
         put('sfx-me-' + uid, {sid: id, name: name}); start(id);
       }));
     });
-    var t; new MutationObserver(function () { clearTimeout(t); t = setTimeout(function () { place(); report(); }, 200); }).observe(document.body, {childList: true, subtree: true});
+    var t; new MutationObserver(function () { clearTimeout(t); t = setTimeout(function () { place(); report(); }, 200); }).observe(document.body, {childList: true, subtree: true, characterData: true});
   }
   var css = h('style');
-  css.textContent = '.sfx-fab{position:fixed;left:16px;bottom:80px;z-index:40;background:#162032;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700}' +
+  css.textContent = '.sfx-hide{display:none!important}[data-sfx]{cursor:pointer}.sfx-num{font-size:28px;font-weight:700}.sfx-own small{display:block}.sfx-q{width:100%;margin:10px 0}' +
+    '.sfx-fab{position:fixed;left:16px;bottom:80px;z-index:40;background:#162032;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700}' +
     '.sfx-fab[hidden]{display:none}.sfx-back{position:fixed;inset:0;z-index:60;background:#0f172a99;display:flex;align-items:center;justify-content:center;padding:12px}.sfx-back[hidden]{display:none}' +
     '.sfx-box{background:#fff;color:#0f172a;border-radius:20px;padding:20px;width:min(640px,100%);max-height:92vh;overflow:auto}' +
     '.sfx-top,.sfx-row{display:flex;gap:10px;align-items:center;justify-content:space-between}.sfx-row{border-bottom:1px solid #e2e8f0;padding:8px 0}.sfx-row>div{flex:1}' +
