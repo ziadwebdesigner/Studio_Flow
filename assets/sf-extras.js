@@ -40,7 +40,7 @@
       if (u) sync(u.uid);
     });
   }, 100);
-  function label(x) { return x.replace('|', ' — ') ; }
+  function label(x) { return x.split('|')[0]; }
   function write(el, text) {
     var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text.slice(0, el.maxLength > 0 ? el.maxLength : 1000));
@@ -147,14 +147,15 @@
     box.appendChild(btn('⚙️ إدارة الاختصارات', 'sf-manage', function () { manage(key, title, redraw); }));
   }
 
-  function payment(notes) {
+  function payment(notes, after) {
     var SEP = notes.tagName === 'TEXTAREA' ? '\n' : ' | ';
     var box = el('div', 'sf-pay');
     // قبل حالة الحجز، ولو مش موجودة يتحط عند الملاحظات
     var status = Array.prototype.filter.call((notes.form || document).querySelectorAll('span'), function (x) {
       return x.textContent === 'حالة الحجز';
     })[0];
-    if (status) status.parentElement.parentElement.insertBefore(box, status.parentElement);
+    if (after) after.parentElement.insertBefore(box, after.nextSibling);
+    else if (status) status.parentElement.parentElement.insertBefore(box, status.parentElement);
     else notes.parentElement.appendChild(box);
     function current() {
       var line = notes.value.split(SEP).filter(function (l) { return l.indexOf(TAG) === 0; })[0];
@@ -208,30 +209,6 @@
     draw();
   }
 
-  function receiver(deposit) {
-    var box = el('div', 'sf-pay'), TO = 'استلم: ';
-    var grid = deposit.parentElement.parentElement;
-    grid.parentElement.insertBefore(box, grid.nextSibling);
-    function notes() { return deposit.form.querySelector('input[placeholder^="ملاحظات إضافية"]'); }
-    function lines() { return notes() ? notes().value.split(' | ') : []; }
-    function draw() {
-      var row = el('div', 'sf-row');
-      box.textContent = '';
-      box.appendChild(el('span', 'sf-title', 'مين استلم من العميل؟'));
-      chips(row, 'sf-receivers', 'أسماء المستلمين',
-        function (n) { return lines().indexOf(TO + n) >= 0; },
-        function (n) {
-          if (!notes()) return;
-          var rest = lines().filter(function (l) { return l && l.indexOf(TO) !== 0; });
-          write(notes(), rest.concat(TO + n).join(' | '));
-          draw();
-        }, draw);
-      box.appendChild(row);
-    }
-    document.addEventListener('sf-sync', draw);
-    draw();
-  }
-
   // القائمة الجانبية على الموبايل
   function menu() {
     var aside = document.querySelector('#root aside'), head = aside && aside.parentElement.querySelector('header.lg\\:hidden');
@@ -278,8 +255,13 @@
       desc.dataset.sf = '1'; shortcuts(desc);
       var paid = desc.form.querySelectorAll('input[type="number"]')[1];
       var more = desc.form.querySelector('input[placeholder^="ملاحظات إضافية"]');
-      if (paid) receiver(paid);
-      if (more) payment(more);
+      if (more && paid) {
+        payment(more, paid.parentElement.parentElement);
+        // الملاحظات مخفية بس لسه موجودة عشان طريقة الدفع بتتحفظ فيها
+        more.style.display = 'none';
+        var lb = more.previousElementSibling;
+        if (lb && lb.textContent.indexOf('ملاحظات') >= 0) lb.style.display = 'none';
+      }
     }
   }
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
