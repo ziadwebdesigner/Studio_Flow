@@ -1,0 +1,177 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // Global Hardened Helpers
+    // =========================================================================
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(ownerId) {
+      return isVerified() && request.auth.uid == ownerId;
+    }
+
+    function isActiveStaffOf(studioId) {
+      return isVerified()
+        && exists(/databases/$(database)/documents/staffMemberships/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staffMemberships/$(request.auth.uid)).data.studioId == studioId
+        && get(/databases/$(database)/documents/staffMemberships/$(request.auth.uid)).data.isActive == true;
+    }
+
+    function canAccessStudio(studioId) {
+      return isOwner(studioId) || isActiveStaffOf(studioId);
+    }
+
+    function isValidPaymentMethod(data) {
+      return !('paymentMethod' in data) || data.paymentMethod in ['cash', 'transfer'];
+    }
+
+    // =========================================================================
+    // Entity Validation Blueprints
+    // =========================================================================
+    function isValidStudioOrder(data) {
+      return data.keys().hasAll([
+          'ownerId', 'receiptNumber', 'clientName', 'phone', 'orderDate',
+          'deliveryDate', 'description', 'items', 'totalPhotos', 'totalPrice',
+          'paidAmount', 'remainingAmount', 'status', 'notes', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'receiptNumber', 'clientName', 'phone', 'orderDate',
+          'shootDate', 'deliveryDate', 'preparedCycleId', 'description', 'items',
+          'totalPhotos', 'totalPrice', 'paidAmount', 'remainingAmount', 'status', 'notes',
+          'paymentMethod', 'createdByUid', 'createdByName',
+          'revision', 'lastOpId', 'appliedPaymentOpIds',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.receiptNumber is string && data.receiptNumber.size() >= 1 && data.receiptNumber.size() <= 32
+        && data.receiptNumber.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.phone is string && data.phone.size() <= 30
+        && data.orderDate is string && data.orderDate.size() == 10
+        && data.orderDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && (!('shootDate' in data) || (
+          data.shootDate is string && data.shootDate.size() == 10
+          && data.shootDate.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        ))
+        && data.deliveryDate is string && data.deliveryDate.size() <= 10
+        && data.deliveryDate.matches('^(\\d{4}-\\d{2}-\\d{2})?$')
+        && (!('preparedCycleId' in data) || (
+          data.preparedCycleId is string
+          && isValidId(data.preparedCycleId)
+          && data.preparedCycleId.size() <= 64
+        ))
+        && data.description is string && data.description.size() <= 500
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 20
+        && data.totalPhotos is int && data.totalPhotos >= 1 && data.totalPhotos <= 200000
+        && data.totalPrice is number && data.totalPrice >= 0 && data.totalPrice <= 10000000
+        && data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 10000000
+        && data.remainingAmount is number && data.remainingAmount >= 0 && data.remainingAmount <= 10000000
+        && data.status in ['new', 'processing', 'ready', 'delivered']
+        && data.notes is string && data.notes.size() <= 1000
+        && isValidPaymentMethod(data)
+        && (!('createdByUid' in data) || (data.createdByUid is string && isValidId(data.createdByUid)))
+        && (!('createdByName' in data) || (data.createdByName is string && data.createdByName.size() <= 80))
+        && (!('revision' in data) || (data.revision is int && data.revision >= 0 && data.revision <= 1000000))
+        && (!('lastOpId' in data) || (data.lastOpId is string && isValidId(data.lastOpId)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRemainingBalance(totalPrice, paidAmount, remainingAmount) {
+      return (paidAmount >= totalPrice && remainingAmount == 0)
+        || (paidAmount < totalPrice
+          && math.abs((totalPrice - paidAmount) - remainingAmount) <= 0.02);
+    }
+
+    // =========================================================================
+    // Collection Rules (Modified Sections)
+    // =========================================================================
+    match /studioShortcuts/{studioId} {
+      allow get, create, update: if canAccessStudio(studioId);
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if isVerified() && resource != null && canAccessStudio(resource.data.studioId);
+      allow create: if isVerified() && canAccessStudio(incoming().studioId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().amount is number && incoming().amount > 0;
+      allow update, delete: if isOwner(existing().studioId);
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId)
+        && isVerified()
+        && (resource == null || canAccessStudio(existing().ownerId));
+      allow list: if isVerified() && canAccessStudio(resource.data.ownerId);
+
+      allow create: if isValidId(orderId)
+        && isVerified()
+        && isValidStudioOrder(incoming())
+        && canAccessStudio(incoming().ownerId)
+        && isValidRemainingBalance(incoming().totalPrice, incoming().paidAmount, incoming().remainingAmount)
+        && (!('createdByUid' in incoming()) || incoming().createdByUid == request.auth.uid)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(orderId)
+        && isVerified()
+        && canAccessStudio(existing().ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().receiptNumber == existing().receiptNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().get('createdByUid', '') == existing().get('createdByUid', '')
+        && incoming().get('createdByName', '') == existing().get('createdByName', '')
+        && incoming().updatedAt == request.time
+        && isValidRemainingBalance(incoming().totalPrice, incoming().paidAmount, incoming().remainingAmount)
+        && (
+          // Action 1: Workflow status progression
+          (
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revision', 'lastOpId', 'updatedAt'])
+              || incoming().diff(existing()).affectedKeys().hasOnly(['status', 'preparedCycleId', 'revision', 'lastOpId', 'updatedAt'])
+            )
+            && incoming().status in ['new', 'processing', 'ready', 'delivered']
+          )
+          // Action 2: Non-payment client card edit (supports paymentMethod)
+          || (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'clientName', 'phone', 'orderDate', 'shootDate', 'deliveryDate', 'description',
+              'items', 'totalPhotos', 'totalPrice', 'remainingAmount',
+              'status', 'notes', 'paymentMethod', 'revision', 'lastOpId', 'updatedAt'
+            ])
+            && incoming().paidAmount == existing().paidAmount
+            && incoming().get('appliedPaymentOpIds', []) == existing().get('appliedPaymentOpIds', [])
+            && isValidStudioOrder(incoming())
+          )
+        );
+
+      allow delete: if isValidId(orderId)
+        && (isOwner(existing().ownerId) || (canAccessStudio(existing().ownerId) && ('createdByUid' in existing()) && existing().createdByUid == request.auth.uid));
+    }
+  }
+}
