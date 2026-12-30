@@ -3,7 +3,7 @@
   function load(k) { try { return JSON.parse(localStorage.getItem(k)) || []; } catch (_) { return []; } }
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} push(); }
   // مزامنة الاختصارات بين الأجهزة
-  var KEYS = ['sf-cash-options', 'sf-desc-shortcuts', 'sf-receivers'], ref = null, off = [];
+  var KEYS = ['sf-cash-options', 'sf-desc-shortcuts', 'sf-receivers', 'sf-wa-templates'], ref = null, off = [];
   function keep(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
   function push() {
     if (!ref) return;
@@ -17,6 +17,10 @@
       if (m.metadata.fromCache && !m.exists()) return;
       var id = m.exists() ? (m.data().isActive ? m.data().studioId : null) : uid;
       if (!id || ref) return;
+      off.push(S.on(S.query(S.collection(S.db, 'orders'), S.where('ownerId', '==', id)), function (q) {
+        orders = q.docs.map(function (d) { return d.data(); });
+      }, function () {}));
+      off.push(S.on(S.doc(S.db, 'studioProfiles', id), function (d) { studio = d.exists() ? d.data().studioName : ''; }, function () {}));
       ref = S.doc(S.db, 'studioShortcuts', id);
       off.push(S.on(ref, function (d) {
         if (d.metadata.fromCache && !d.exists()) return;
@@ -209,6 +213,88 @@
     draw();
   }
 
+
+  // رسائل واتساب مربوطة ببيانات العميل
+  var orders = [], studio = '';
+  var VARS = {'الاسم': 'clientName', 'رقم_الإيصال': 'receiptNumber', 'السعر': 'totalPrice', 'المدفوع': 'paidAmount', 'الباقي': 'remainingAmount', 'الوصف': 'description', 'موعد_التسليم': 'deliveryDate', 'اسم_الاستوديو': ''};
+  function fill(t, o) {
+    return t.replace(/\{([^}]+)\}/g, function (all, k) {
+      if (!(k in VARS)) return all;
+      var v = k === 'اسم_الاستوديو' ? studio : o[VARS[k]];
+      return v == null ? '' : String(v);
+    });
+  }
+  function message(o, url) {
+    var back = el('div', 'sf-back'), panel = el('div', 'sf-panel'), head = el('div', 'sf-line'), list = el('div', 'sf-row sf-short');
+    var text = el('textarea', 'sf-input sf-area'), form = el('div', 'sf-new');
+    var title = el('input', 'sf-input'), body = el('textarea', 'sf-input sf-area'), vars = el('div', 'sf-row'), editing = -1;
+    title.placeholder = 'اسم الاختصار (مثلًا: الصور جاهزة)'; title.maxLength = 40;
+    body.placeholder = 'نص الرسالة'; body.maxLength = 600;
+    text.placeholder = 'اختار اختصار أو اكتب الرسالة هنا';
+    form.hidden = true;
+    head.append(el('strong', 'sf-title', 'رسالة لـ ' + o.clientName), btn('إغلاق', '', function () { back.remove(); }));
+    Object.keys(VARS).forEach(function (k) {
+      vars.appendChild(btn(k.split('_').join(' '), '', function () { body.setRangeText('{' + k + '}', body.selectionStart, body.selectionEnd, 'end'); body.focus(); }));
+    });
+    function openForm(i) {
+      var t = i < 0 ? '' : load('sf-wa-templates')[i];
+      editing = i; form.hidden = false; title.value = t.split('\n')[0]; body.value = t.split('\n').slice(1).join('\n'); title.focus();
+    }
+    function draw() {
+      list.textContent = '';
+      load('sf-wa-templates').forEach(function (t, i) {
+        var g = el('span', 'sf-tpl');
+        var del = btn('×', 'sf-del', function () {
+          if (!del.dataset.ok) { del.dataset.ok = '1'; del.textContent = 'تأكيد؟'; return; }
+          var a = load('sf-wa-templates'); a.splice(i, 1); save('sf-wa-templates', a); form.hidden = true; draw();
+        });
+        g.append(btn(t.split('\n')[0], '', function () { text.value = fill(t.split('\n').slice(1).join('\n'), o); }),
+          btn('✎', '', function () { openForm(i); }), del);
+        list.appendChild(g);
+      });
+      list.appendChild(btn('＋ إضافة اختصار', 'sf-manage', function () { openForm(-1); }));
+    }
+    form.append(title, body, vars, btn('حفظ الاختصار', 'sf-on', function () {
+      var n = title.value.trim(), b = body.value.trim(), a = load('sf-wa-templates');
+      if (!n || !b) return toast('اكتب الاسم والرسالة');
+      if (editing < 0) a.push(n + '\n' + b); else a[editing] = n + '\n' + b;
+      save('sf-wa-templates', a); form.hidden = true; draw();
+    }));
+    var send = btn('📲 فتح واتساب', 'sf-on sf-big', function () {
+      var m = text.value.trim();
+      window.open(url.split('?')[0] + (m ? '?text=' + encodeURIComponent(m) : ''), '_blank', 'noopener');
+      back.remove();
+    });
+    back.onclick = function (e) { if (e.target === back) back.remove(); };
+    panel.append(head, list, form, text, send); back.appendChild(panel); document.body.appendChild(back); draw();
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[title="مراسلة العميل على واتساب"]');
+    if (!a) return;
+    var n = a, m = null;
+    while (n && !(m = n.textContent.match(/ST-\d{6}-[A-Z0-9]+/i))) n = n.parentElement;
+    var o = m && orders.filter(function (x) { return x.receiptNumber === m[0]; })[0];
+    if (!o) return;
+    e.preventDefault(); e.stopPropagation(); message(o, a.href);
+  }, true);
+
+  // نوافذ الإضافة على الكمبيوتر: عمودين من غير سكرول
+  function wide() {
+    var panel = document.querySelector('#order-modal-title, [aria-label="إضافة حجز عرسان جديد"], [aria-label="تعديل حجز عرسان"]');
+    if (!panel || window.innerWidth < 1024) return;
+    panel = panel.id ? panel.parentElement.parentElement : panel.firstElementChild;
+    var form = panel.querySelector('form') || panel.children[1];
+    if (!form) return;
+    var cols = form;
+    while (cols.children.length === 1) cols = cols.firstElementChild;
+    panel.classList.add('sf-wide'); cols.classList.add('sf-cols');
+    for (var x = cols; x && x !== panel; x = x.parentElement) x.style.overflow = 'visible';
+    panel.style.zoom = 1;
+    var h = panel.offsetHeight, max = window.innerHeight * 0.95;
+    if (h > max) panel.style.zoom = Math.max(0.65, max / h);
+  }
+  window.addEventListener('resize', wide);
+
   // القائمة الجانبية على الموبايل
   function menu() {
     var aside = document.querySelector('#root aside'), head = aside && aside.parentElement.querySelector('header.lg\\:hidden');
@@ -223,7 +309,10 @@
     if (!aside || !aside.contains(e.target) || e.target.closest('button')) document.body.classList.remove('sf-open');
   });
 
-  var css = '.sf-btn{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer}' +
+  var css = '.sf-panel{overflow-y:auto}.sf-wide{width:96vw!important;max-width:1150px!important;max-height:none!important}.sf-cols{display:block!important;column-count:2;column-gap:24px}.sf-cols>*{break-inside:avoid;margin:0 0 10px!important}' +
+    '.sf-wide input:not([type=checkbox]){min-height:0;padding-top:8px;padding-bottom:8px}.sf-wide .sf-row{max-height:150px;overflow-y:auto}' +
+    '.sf-area{flex:none;height:90px;padding:8px 12px;font-size:14px}.sf-new{display:flex;flex-direction:column;gap:8px}.sf-new[hidden]{display:none}.sf-new .sf-input:not(.sf-area){flex:none}.sf-short{max-height:140px;overflow-y:auto;margin:0}.sf-tpl{display:inline-flex;gap:2px}' +
+    '.sf-btn{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer}' +
     '.sf-btn.sf-on{background:#2563eb;border-color:#2563eb;color:#fff}.sf-btn:disabled{opacity:.4;cursor:default}' +
     '.sf-del:enabled:hover,.sf-del[data-ok]{background:#dc2626;border-color:#dc2626;color:#fff}.sf-manage{border-style:dashed;color:#2563eb}' +
     '.sf-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.sf-two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}.sf-big{min-height:48px;font-size:15px}' +
@@ -247,6 +336,7 @@
 
   function scan() {
     menu();
+    setTimeout(wide, 0);
     document.querySelectorAll('input[type="number"]:not([inputmode])').forEach(function (i) { i.setAttribute('inputmode', 'decimal'); });
     var notes = document.getElementById('wb-notes');
     if (notes && !notes.dataset.sf) { notes.dataset.sf = '1'; payment(notes); }
