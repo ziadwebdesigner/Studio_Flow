@@ -1,7 +1,46 @@
 (function () {
   var TAG = 'طريقة الدفع: ';
   function load(k) { try { return JSON.parse(localStorage.getItem(k)) || []; } catch (_) { return []; } }
-  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
+  function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} push(); }
+  // مزامنة الاختصارات بين الأجهزة
+  var KEYS = ['sf-cash-options', 'sf-desc-shortcuts', 'sf-receivers'], ref = null, off = [];
+  function keep(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (_) {} }
+  function push() {
+    if (!ref) return;
+    var d = {};
+    KEYS.forEach(function (k) { d[k] = load(k); });
+    window.__sf.set(ref, d).catch(function () { toast('المزامنة اترفضت، راجع الـ Rules'); });
+  }
+  function sync(uid) {
+    var S = window.__sf;
+    off.push(S.on(S.doc(S.db, 'staffMemberships', uid), function (m) {
+      if (m.metadata.fromCache && !m.exists()) return;
+      var id = m.exists() ? (m.data().isActive ? m.data().studioId : null) : uid;
+      if (!id || ref) return;
+      ref = S.doc(S.db, 'studioShortcuts', id);
+      off.push(S.on(ref, function (d) {
+        if (d.metadata.fromCache && !d.exists()) return;
+        // أول مرة على الجهاز: ندمج اختصاراته مع اللي على النت
+        var data = d.exists() ? d.data() : {}, first = !load('sf-synced-' + id).length;
+        KEYS.forEach(function (k) {
+          var list = (data[k] || []).slice();
+          if (first) load(k).forEach(function (x) { if (list.indexOf(x) < 0) list.push(x); });
+          keep(k, list);
+        });
+        if (first) { keep('sf-synced-' + id, [1]); push(); }
+        document.dispatchEvent(new Event('sf-sync'));
+      }, function () { toast('المزامنة اترفضت، راجع الـ Rules'); }));
+    }));
+  }
+  var wait = setInterval(function () {
+    if (!window.__sf) return;
+    clearInterval(wait);
+    window.__sf.auth.onAuthStateChanged(function (u) {
+      off.forEach(function (f) { f(); }); off = []; ref = null;
+      if (u) sync(u.uid);
+    });
+  }, 100);
+  function label(x) { return x.replace('|', ' — ') ; }
   function write(el, text) {
     var proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, text.slice(0, el.maxLength > 0 ? el.maxLength : 1000));
@@ -30,15 +69,19 @@
   function manage(key, title, done) {
     var back = el('div', 'sf-back'), panel = el('div', 'sf-panel');
     var input = el('input', 'sf-input'), list = el('div', 'sf-row sf-list');
-    var picked = [], editing = null;
+    var picked = [], editing = null, priced = key === 'sf-desc-shortcuts';
+    var price = el('input', 'sf-input');
+    price.type = 'number'; price.min = '0'; price.placeholder = 'السعر';
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', title);
     input.maxLength = 60;
     function close() { back.remove(); done(); }
-    function reset() { picked = []; editing = null; input.value = ''; draw(); }
+    function reset() { picked = []; editing = null; input.value = ''; price.value = ''; draw(); }
     function submit() {
       var name = input.value.trim(), items = load(key);
       if (!name) return input.focus();
+      name = name.split('|').join(' ');
+      if (priced && price.value) name += '|' + price.value;
       if (name !== editing && items.indexOf(name) >= 0) return toast('الاختصار موجود بالفعل');
       if (editing) items[items.indexOf(editing)] = name; else items.push(name);
       save(key, items);
@@ -48,7 +91,8 @@
     var add = btn('إضافة', 'sf-on', submit);
     var edit = btn('تعديل', '', function () {
       editing = picked[0];
-      input.value = editing;
+      input.value = editing.split('|')[0];
+      price.value = editing.split('|')[1] || '';
       add.textContent = 'حفظ';
       input.focus();
     });
@@ -65,7 +109,7 @@
       if (!items.length) list.appendChild(el('p', 'sf-empty', 'مفيش اختصارات لسه. اكتب أول واحد فوق.'));
       items.forEach(function (name) {
         var on = picked.indexOf(name) >= 0;
-        var b = btn(name, on ? 'sf-on' : '', function () {
+        var b = btn(label(name), on ? 'sf-on' : '', function () {
           if (on) picked.splice(picked.indexOf(name), 1); else picked.push(name);
           editing = null; input.value = ''; draw();
         });
@@ -78,7 +122,7 @@
       del.textContent = 'حذف';
       delete del.dataset.ok;
     }
-    input.placeholder = 'اختصار جديد';
+    input.placeholder = priced ? 'الوصف' : key === 'sf-receivers' ? 'اسم جديد' : 'اختصار جديد';
     input.onkeydown = function (e) {
       if (e.key === 'Enter') { e.preventDefault(); submit(); }
     };
@@ -87,7 +131,7 @@
     var top = el('div', 'sf-line'), head = el('div', 'sf-line'), foot = el('div', 'sf-line sf-foot');
     head.appendChild(el('strong', 'sf-title', title));
     head.appendChild(btn('إغلاق', '', close));
-    top.appendChild(input); top.appendChild(add);
+    top.appendChild(input); if (priced) top.appendChild(price); top.appendChild(add);
     foot.appendChild(edit); foot.appendChild(del);
     [head, top, list, foot].forEach(function (n) { panel.appendChild(n); });
     back.appendChild(panel);
@@ -98,12 +142,13 @@
 
   function chips(box, key, title, isOn, pick, redraw) {
     load(key).forEach(function (name) {
-      box.appendChild(btn(name, isOn(name) ? 'sf-on' : '', function () { pick(name); }));
+      box.appendChild(btn(label(name), isOn(name) ? 'sf-on' : '', function () { pick(name); }));
     });
     box.appendChild(btn('⚙️ إدارة الاختصارات', 'sf-manage', function () { manage(key, title, redraw); }));
   }
 
   function payment(notes) {
+    var SEP = notes.tagName === 'TEXTAREA' ? '\n' : ' | ';
     var box = el('div', 'sf-pay');
     // قبل حالة الحجز، ولو مش موجودة يتحط عند الملاحظات
     var status = Array.prototype.filter.call((notes.form || document).querySelectorAll('span'), function (x) {
@@ -112,13 +157,13 @@
     if (status) status.parentElement.parentElement.insertBefore(box, status.parentElement);
     else notes.parentElement.appendChild(box);
     function current() {
-      var line = notes.value.split('\n').filter(function (l) { return l.indexOf(TAG) === 0; })[0];
+      var line = notes.value.split(SEP).filter(function (l) { return l.indexOf(TAG) === 0; })[0];
       return line ? line.slice(TAG.length).split(' - ') : [];
     }
     var type = current()[0] || '';
     function set(value) {
-      var rest = notes.value.split('\n').filter(function (l) { return l.indexOf(TAG) !== 0; }).join('\n');
-      write(notes, TAG + value + (rest ? '\n' + rest : ''));
+      var rest = notes.value.split(SEP).filter(function (l) { return l && l.indexOf(TAG) !== 0; }).join(SEP);
+      write(notes, TAG + value + (rest ? SEP + rest : ''));
       draw();
     }
     function draw() {
@@ -141,6 +186,7 @@
       }
       box.appendChild(second);
     }
+    document.addEventListener('sf-sync', draw);
     draw();
   }
 
@@ -151,10 +197,38 @@
       box.textContent = '';
       chips(box, 'sf-desc-shortcuts', 'اختصارات الوصف', function () { return false; }, function (n) {
         var parts = input.value.trim() ? input.value.trim().split('، ') : [];
-        if (parts.indexOf(n) < 0) parts.push(n);
+        var text = n.split('|')[0], cost = +n.split('|')[1] || 0, total = input.form.querySelector('input[type="number"]');
+        if (parts.indexOf(text) >= 0) return;
+        parts.push(text);
         write(input, parts.join('، '));
+        if (cost && total) write(total, String((+total.value || 0) + cost));
       }, draw);
     }
+    document.addEventListener('sf-sync', draw);
+    draw();
+  }
+
+  function receiver(deposit) {
+    var box = el('div', 'sf-pay'), TO = 'استلم: ';
+    var grid = deposit.parentElement.parentElement;
+    grid.parentElement.insertBefore(box, grid.nextSibling);
+    function notes() { return deposit.form.querySelector('input[placeholder^="ملاحظات إضافية"]'); }
+    function lines() { return notes() ? notes().value.split(' | ') : []; }
+    function draw() {
+      var row = el('div', 'sf-row');
+      box.textContent = '';
+      box.appendChild(el('span', 'sf-title', 'مين استلم من العميل؟'));
+      chips(row, 'sf-receivers', 'أسماء المستلمين',
+        function (n) { return lines().indexOf(TO + n) >= 0; },
+        function (n) {
+          if (!notes()) return;
+          var rest = lines().filter(function (l) { return l && l.indexOf(TO) !== 0; });
+          write(notes(), rest.concat(TO + n).join(' | '));
+          draw();
+        }, draw);
+      box.appendChild(row);
+    }
+    document.addEventListener('sf-sync', draw);
     draw();
   }
 
@@ -200,7 +274,13 @@
     var notes = document.getElementById('wb-notes');
     if (notes && !notes.dataset.sf) { notes.dataset.sf = '1'; payment(notes); }
     var desc = document.querySelector('input[placeholder^="مثال: صور خطوبة"]');
-    if (desc && !desc.dataset.sf) { desc.dataset.sf = '1'; shortcuts(desc); }
+    if (desc && !desc.dataset.sf) {
+      desc.dataset.sf = '1'; shortcuts(desc);
+      var paid = desc.form.querySelectorAll('input[type="number"]')[1];
+      var more = desc.form.querySelector('input[placeholder^="ملاحظات إضافية"]');
+      if (paid) receiver(paid);
+      if (more) payment(more);
+    }
   }
   new MutationObserver(scan).observe(document.documentElement, { childList: true, subtree: true });
 })();
