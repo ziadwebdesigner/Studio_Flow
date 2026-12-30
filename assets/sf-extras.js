@@ -278,22 +278,6 @@
     e.preventDefault(); e.stopPropagation(); message(o, a.href);
   }, true);
 
-  // نوافذ الإضافة على الكمبيوتر: عمودين من غير سكرول
-  function wide() {
-    var panel = document.querySelector('#order-modal-title, [aria-label="إضافة حجز عرسان جديد"], [aria-label="تعديل حجز عرسان"]');
-    if (!panel || window.innerWidth < 1024) return;
-    panel = panel.id ? panel.parentElement.parentElement : panel.firstElementChild;
-    var form = panel.querySelector('form') || panel.children[1];
-    if (!form) return;
-    var cols = form;
-    while (cols.children.length === 1) cols = cols.firstElementChild;
-    panel.classList.add('sf-wide'); cols.classList.add('sf-cols');
-    for (var x = cols; x && x !== panel; x = x.parentElement) x.style.overflow = 'visible';
-    panel.style.zoom = 1;
-    var h = panel.offsetHeight, max = window.innerHeight * 0.95;
-    if (h > max) panel.style.zoom = Math.max(0.65, max / h);
-  }
-  window.addEventListener('resize', wide);
 
   // القائمة الجانبية على الموبايل
   function menu() {
@@ -309,8 +293,7 @@
     if (!aside || !aside.contains(e.target) || e.target.closest('button')) document.body.classList.remove('sf-open');
   });
 
-  var css = '.sf-panel{overflow-y:auto}.sf-wide{width:96vw!important;max-width:1150px!important;max-height:none!important}.sf-cols{display:block!important;column-count:2;column-gap:24px}.sf-cols>*{break-inside:avoid;margin:0 0 10px!important}' +
-    '.sf-wide input:not([type=checkbox]){min-height:0;padding-top:8px;padding-bottom:8px}.sf-wide .sf-row{max-height:150px;overflow-y:auto}' +
+  var css = '.sf-panel{overflow-y:auto}@media(min-width:1024px){div.max-h-\\[92vh\\]:has(#order-modal-title),[aria-label="إضافة حجز عرسان جديد"]>div,[aria-label="تعديل حجز عرسان"]>div{max-width:860px!important;max-height:98vh!important;height:98vh}[role="dialog"]:has(#order-modal-title),[aria-label="إضافة حجز عرسان جديد"],[aria-label="تعديل حجز عرسان"]{padding:1vh!important}}' +
     '.sf-area{flex:none;height:90px;padding:8px 12px;font-size:14px}.sf-new{display:flex;flex-direction:column;gap:8px}.sf-new[hidden]{display:none}.sf-new .sf-input:not(.sf-area){flex:none}.sf-short{max-height:140px;overflow-y:auto;margin:0}.sf-tpl{display:inline-flex;gap:2px}' +
     '.sf-btn{min-height:36px;padding:6px 14px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-size:13px;font-weight:600;cursor:pointer}' +
     '.sf-btn.sf-on{background:#2563eb;border-color:#2563eb;color:#fff}.sf-btn:disabled{opacity:.4;cursor:default}' +
@@ -336,7 +319,6 @@
 
   function scan() {
     menu();
-    setTimeout(wide, 0);
     document.querySelectorAll('input[type="number"]:not([inputmode])').forEach(function (i) { i.setAttribute('inputmode', 'decimal'); });
     var notes = document.getElementById('wb-notes');
     if (notes && !notes.dataset.sf) { notes.dataset.sf = '1'; payment(notes); }
