@@ -234,7 +234,7 @@
     body.oninput = grow;
     // اسم العميل بيتحط في أول الرسالة لوحده
     function send(t) {
-      var m = 'أهلًا ' + o.clientName + '،\n' + fill(t, o);
+      var m = (t.indexOf('{الاسم}') < 0 ? 'أهلًا ' + o.clientName + '،\n' : '') + fill(t, o);
       window.open(url.split('?')[0] + '?text=' + encodeURIComponent(m), '_blank', 'noopener');
       back.remove();
     }
@@ -261,7 +261,11 @@
     var go = btn('📲 إرسال', 'sf-on', function () { var t = body.value.trim(); if (!t) return body.focus(); send(t); });
     var foot = el('div', 'sf-line sf-foot'); foot.append(go, keep);
     back.onclick = function (e) { if (e.target === back) back.remove(); };
-    panel.append(head, list, body, foot); back.appendChild(panel); document.body.appendChild(back); draw();
+    var vars = el('div', 'sf-row');
+    ['الاسم', 'الوصف', 'السعر', 'المدفوع', 'الباقي'].forEach(function (k) {
+      vars.appendChild(btn('＋ ' + k, '', function () { body.setRangeText('{' + k + '}', body.selectionStart, body.selectionEnd, 'end'); grow(); body.focus(); }));
+    });
+    panel.append(head, list, body, vars, foot); back.appendChild(panel); document.body.appendChild(back); draw();
   }
   document.addEventListener('click', function (e) {
     var a = e.target.closest && e.target.closest('a[title="مراسلة العميل على واتساب"]');
