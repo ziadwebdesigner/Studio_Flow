@@ -268,12 +268,19 @@
     panel.append(head, list, body, vars, foot); back.appendChild(panel); document.body.appendChild(back); draw();
   }
   document.addEventListener('click', function (e) {
-    var a = e.target.closest && e.target.closest('a[title="مراسلة العميل على واتساب"]');
-    if (!a) return;
+    var a = e.target.closest && e.target.closest('a[href*="wa.me/"]');
+    if (!a || a.textContent.indexOf('واتساب الاستوديو') >= 0) return;
     var n = a, m = null;
-    while (n && !(m = n.textContent.match(/ST-\d{6}-[A-Z0-9]+/i))) n = n.parentElement;
-    var o = m && orders.filter(function (x) { return x.receiptNumber === m[0]; })[0];
-    if (!o) return;
+    while (n && n !== document.body && !(m = n.textContent.match(/ST-\d{6}-[A-Z0-9]+/i))) n = n.parentElement;
+    var tel = function (x) { return String(x || '').replace(/\D/g, '').slice(-10); };
+    var num = tel(a.href.split('?')[0]);
+    var o = orders.filter(function (x) { return m && x.receiptNumber === m[0]; })[0] ||
+      orders.filter(function (x) { return tel(x.phone) === num; }).sort(function (x, y) { return String(y.orderDate).localeCompare(String(x.orderDate)); })[0];
+    if (!o) {
+      // الطلب لسه ما وصلش: نفتح النافذة برضه باسم العميل من الكارت
+      var card = a.closest('article, tr, li'), h = card && card.querySelector('h3, h4');
+      o = { clientName: h ? h.textContent.trim() : '' };
+    }
     e.preventDefault(); e.stopPropagation(); message(o, a.href);
   }, true);
 
