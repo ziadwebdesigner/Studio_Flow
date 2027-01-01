@@ -12,7 +12,11 @@
   }
   var sum = function (l) { return l.reduce(function (s, x) { return s + (+x.amount || 0); }, 0); };
   function collected(d) {
-    return paid.p.concat(paid.w).reduce(function (s, x) {
+    var by = {}; orders.concat(weds).forEach(function (o) { by[o.id] = o; });
+    return paid.p.concat(paid.w).filter(function (p) {
+      var o = by[p.orderId || p.weddingId];
+      return o && !/طريقة الدفع: تحويل/.test(o.notes || '');
+    }).reduce(function (s, x) {
       var pd = x.paymentDate || (x.createdAt && x.createdAt.toDate ? day(x.createdAt.toDate()) : day());
       return pd === d ? s + (+(x.appliedAmount != null ? x.appliedAmount : x.amount) || 0) : s;
     }, 0);
